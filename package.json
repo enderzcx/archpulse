@@ -1,0 +1,45 @@
+{
+  "name": "archpulse",
+  "version": "0.1.0",
+  "description": "Live architecture visualization MCP server for Claude Code — real-time dependency graph in your browser while you vibe code.",
+  "type": "module",
+  "license": "MIT",
+  "main": "index.js",
+  "bin": {
+    "archpulse": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "scanner.js",
+    "watcher.js",
+    "websocket.js",
+    "visual/index.html"
+  ],
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [
+    "mcp",
+    "architecture",
+    "visualization",
+    "claude",
+    "claude-code",
+    "dependency-graph",
+    "d3",
+    "live",
+    "real-time",
+    "codebase",
+    "force-graph"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enderzcx/archpulse.git"
+  },
+  "homepage": "https://github.com/enderzcx/archpulse",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  }
+}

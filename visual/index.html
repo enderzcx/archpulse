@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Architecture Map</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0f;
+    color: #e0e0e0;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', monospace;
+    overflow: hidden;
+    height: 100vh;
+  }
+
+  #header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+    padding: 12px 20px;
+    background: rgba(10, 10, 15, 0.9);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid #1a1a2e;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  #header h1 {
+    font-size: 14px;
+    font-weight: 500;
+    color: #8888ff;
+    letter-spacing: 1px;
+  }
+
+  #header .stats {
+    font-size: 11px;
+    color: #666;
+  }
+
+  #header .stats span {
+    margin-left: 16px;
+  }
+
+  #connection-status {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #ff4444;
+    display: inline-block;
+    margin-right: 8px;
+    transition: background 0.3s;
+  }
+  #connection-status.connected { background: #44ff44; }
+
+  #graph { width: 100%; height: 100vh; }
+
+  /* 图例 */
+  #legend {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    z-index: 100;
+    background: rgba(10, 10, 15, 0.9);
+    backdrop-filter: blur(10px);
+    border: 1px solid #1a1a2e;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 11px;
+  }
+
+  #legend .item {
+    display: flex;
+    align-items: center;
+    margin: 4px 0;
+  }
+
+  #legend .dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+    flex-shrink: 0;
+  }
+
+  /* 最近变更面板 */
+  #changes-panel {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 100;
+    background: rgba(10, 10, 15, 0.9);
+    backdrop-filter: blur(10px);
+    border: 1px solid #1a1a2e;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 11px;
+    max-width: 350px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  #changes-panel h3 {
+    color: #8888ff;
+    font-size: 11px;
+    font-weight: 500;
+    margin-bottom: 8px;
+    letter-spacing: 1px;
+  }
+
+  #changes-panel .change-item {
+    color: #888;
+    margin: 3px 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #changes-panel .change-item .time {
+    color: #555;
+    margin-right: 8px;
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: fixed;
+    z-index: 200;
+    background: rgba(15, 15, 25, 0.95);
+    backdrop-filter: blur(10px);
+    border: 1px solid #2a2a4e;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 11px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    max-width: 320px;
+  }
+
+  #tooltip.visible { opacity: 1; }
+
+  #tooltip .title {
+    color: #aaaaff;
+    font-weight: 600;
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+
+  #tooltip .meta {
+    color: #888;
+    margin: 2px 0;
+  }
+
+  /* 复制提示 */
+  #copy-toast {
+    position: fixed;
+    top: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 300;
+    background: rgba(68, 68, 255, 0.9);
+    color: white;
+    padding: 8px 20px;
+    border-radius: 20px;
+    font-size: 12px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+
+  #copy-toast.show { opacity: 1; }
+
+  /* 节点动画 */
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .node-editing {
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  /* 链接 hover */
+  .link {
+    transition: stroke-opacity 0.2s;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>
+    <span id="connection-status"></span>
+    LIVE ARCHITECTURE MAP
+  </h1>
+  <div class="stats">
+    <span id="stat-modules">-</span>
+    <span id="stat-files">-</span>
+    <span id="stat-edges">-</span>
+  </div>
+</div>
+
+<svg id="graph"></svg>
+
+<div id="legend">
+  <div class="item"><div class="dot" style="background:#6688ff"></div> Route / Page</div>
+  <div class="item"><div class="dot" style="background:#44cc88"></div> Service / Component</div>
+  <div class="item"><div class="dot" style="background:#ff8844"></div> Lib / Infrastructure</div>
+  <div class="item"><div class="dot" style="background:#cc44aa"></div> MCP / Contract</div>
+  <div class="item"><div class="dot" style="background:#888888"></div> Other</div>
+  <div class="item" style="margin-top:8px;color:#666">
+    Click node → copy to clipboard → paste to Claude
+  </div>
+</div>
+
+<div id="changes-panel">
+  <h3>RECENT CHANGES</h3>
+  <div id="changes-list"><span style="color:#555">Waiting for changes...</span></div>
+</div>
+
+<div id="tooltip">
+  <div class="title" id="tip-title"></div>
+  <div class="meta" id="tip-layer"></div>
+  <div class="meta" id="tip-domain"></div>
+  <div class="meta" id="tip-files"></div>
+  <div class="meta" id="tip-lines"></div>
+</div>
+
+<div id="copy-toast">Copied!</div>
+
+<script>
+// ── 颜色映射 ──────────────────────────────────────────────
+const LAYER_COLORS = {
+  route: '#6688ff',
+  page: '#6688ff',
+  service: '#44cc88',
+  component: '#44cc88',
+  lib: '#ff8844',
+  'frontend-lib': '#ff8844',
+  loop: '#ff8844',
+  runtime: '#ff8844',
+  mcp: '#cc44aa',
+  contract: '#cc44aa',
+  cli: '#888888',
+  other: '#888888',
+};
+
+const DOMAIN_LABELS = {
+  jobs: 'Jobs / Escrow',
+  agent: 'Agent 001',
+  identity: 'Identity / Auth',
+  payment: 'Payment / x402',
+  mcp: 'MCP Tools',
+  trust: 'Trust / Anchors',
+  market: 'Market / Trading',
+  network: 'Network / Discovery',
+  data: 'Data / Feeds',
+  core: 'Core',
+};
+
+// ── SVG 初始化 ───────────────────────────────────────────
+const svg = d3.select('#graph');
+const width = window.innerWidth;
+const height = window.innerHeight;
+svg.attr('viewBox', [0, 0, width, height]);
+
+const g = svg.append('g');
+
+// 缩放
+const zoom = d3.zoom()
+  .scaleExtent([0.2, 4])
+  .on('zoom', (e) => g.attr('transform', e.transform));
+svg.call(zoom);
+
+// 箭头定义
+svg.append('defs').append('marker')
+  .attr('id', 'arrow')
+  .attr('viewBox', '0 -5 10 10')
+  .attr('refX', 20)
+  .attr('refY', 0)
+  .attr('markerWidth', 6)
+  .attr('markerHeight', 6)
+  .attr('orient', 'auto')
+  .append('path')
+  .attr('fill', '#333')
+  .attr('d', 'M0,-5L10,0L0,5');
+
+let linkGroup = g.append('g').attr('class', 'links');
+let nodeGroup = g.append('g').attr('class', 'nodes');
+let labelGroup = g.append('g').attr('class', 'labels');
+
+// ── D3 Force Simulation ──────────────────────────────────
+let simulation = d3.forceSimulation()
+  .force('link', d3.forceLink().id(d => d.id).distance(120))
+  .force('charge', d3.forceManyBody().strength(-300))
+  .force('center', d3.forceCenter(width / 2, height / 2))
+  .force('collision', d3.forceCollide().radius(d => radiusScale(d.totalLines) + 10))
+  .force('x', d3.forceX(width / 2).strength(0.05))
+  .force('y', d3.forceY(height / 2).strength(0.05));
+
+const radiusScale = d3.scaleSqrt().domain([0, 5000]).range([8, 45]);
+
+// ── 状态 ─────────────────────────────────────────────────
+let currentData = null;
+let selectedNode = null;
+
+// ── 渲染 ─────────────────────────────────────────────────
+function render(data) {
+  currentData = data;
+
+  const { modules, edges, editing, recentChanges } = data;
+
+  // 更新统计
+  document.getElementById('stat-modules').textContent = `${modules.length} modules`;
+  const totalFiles = modules.reduce((s, m) => s + m.fileCount, 0);
+  document.getElementById('stat-files').textContent = `${totalFiles} files`;
+  document.getElementById('stat-edges').textContent = `${edges.length} deps`;
+
+  // 构建节点和边
+  const nodeIds = new Set(modules.map(m => m.id));
+  const validEdges = edges.filter(e => nodeIds.has(e.source?.id || e.source) && nodeIds.has(e.target?.id || e.target));
+
+  // 找出正在编辑的模块
+  const editingDomains = new Set();
+  for (const file of editing) {
+    for (const mod of modules) {
+      // 简单匹配
+      if (file.toLowerCase().includes(mod.domain)) {
+        editingDomains.add(mod.id);
+      }
+    }
+  }
+
+  // 受影响的模块（编辑模块的上游）
+  const affectedModules = new Set();
+  for (const edge of validEdges) {
+    const targetId = edge.target?.id || edge.target;
+    const sourceId = edge.source?.id || edge.source;
+    if (editingDomains.has(targetId)) {
+      affectedModules.add(sourceId);
+    }
+  }
+
+  // ── Links ──
+  const links = linkGroup.selectAll('line').data(validEdges, d => `${d.source?.id || d.source}-${d.target?.id || d.target}`);
+  links.exit().transition().duration(300).attr('stroke-opacity', 0).remove();
+  const linksEnter = links.enter().append('line')
+    .attr('class', 'link')
+    .attr('stroke', '#222244')
+    .attr('stroke-opacity', 0)
+    .attr('marker-end', 'url(#arrow)');
+  const linksMerged = linksEnter.merge(links)
+    .transition().duration(500)
+    .attr('stroke-width', d => Math.min(d.weight || 1, 6))
+    .attr('stroke-opacity', 0.4)
+    .attr('stroke', d => {
+      const sid = d.source?.id || d.source;
+      const tid = d.target?.id || d.target;
+      if (editingDomains.has(sid) || editingDomains.has(tid)) return '#ff4444';
+      return '#222244';
+    });
+
+  // ── Nodes ──
+  const nodes = nodeGroup.selectAll('circle').data(modules, d => d.id);
+  nodes.exit().transition().duration(300).attr('r', 0).remove();
+  const nodesEnter = nodes.enter().append('circle')
+    .attr('r', 0)
+    .attr('cursor', 'pointer')
+    .call(d3.drag()
+      .on('start', dragStart)
+      .on('drag', dragging)
+      .on('end', dragEnd)
+    )
+    .on('mouseover', showTooltip)
+    .on('mousemove', moveTooltip)
+    .on('mouseout', hideTooltip)
+    .on('click', clickNode);
+
+  const nodesMerged = nodesEnter.merge(nodes)
+    .transition().duration(500)
+    .attr('r', d => radiusScale(d.totalLines))
+    .attr('fill', d => {
+      if (editingDomains.has(d.id)) return '#ff4444';
+      if (affectedModules.has(d.id)) return '#ffaa00';
+      return LAYER_COLORS[d.layer] || '#888';
+    })
+    .attr('stroke', d => {
+      if (selectedNode === d.id) return '#ffffff';
+      if (editingDomains.has(d.id)) return '#ff6666';
+      return 'rgba(255,255,255,0.1)';
+    })
+    .attr('stroke-width', d => selectedNode === d.id ? 3 : 1.5)
+    .attr('opacity', d => {
+      if (editingDomains.has(d.id)) return 1;
+      return 0.85;
+    });
+
+  // 编辑中的节点添加脉冲动画
+  nodesEnter.merge(nodes).classed('node-editing', d => editingDomains.has(d.id));
+
+  // ── Labels ──
+  const labels = labelGroup.selectAll('text').data(modules, d => d.id);
+  labels.exit().transition().duration(300).attr('opacity', 0).remove();
+  const labelsEnter = labels.enter().append('text')
+    .attr('text-anchor', 'middle')
+    .attr('dy', d => radiusScale(d.totalLines) + 14)
+    .attr('font-size', '10px')
+    .attr('fill', '#888')
+    .attr('opacity', 0)
+    .attr('pointer-events', 'none');
+  labelsEnter.merge(labels)
+    .text(d => {
+      const domain = DOMAIN_LABELS[d.domain] || d.domain;
+      return domain;
+    })
+    .transition().duration(500)
+    .attr('opacity', 0.8)
+    .attr('fill', d => editingDomains.has(d.id) ? '#ff6666' : '#888');
+
+  // ── Simulation ──
+  simulation.nodes(modules);
+  simulation.force('link').links(validEdges);
+  simulation.alpha(0.3).restart();
+
+  simulation.on('tick', () => {
+    linkGroup.selectAll('line')
+      .attr('x1', d => d.source.x)
+      .attr('y1', d => d.source.y)
+      .attr('x2', d => d.target.x)
+      .attr('y2', d => d.target.y);
+
+    nodeGroup.selectAll('circle')
+      .attr('cx', d => d.x)
+      .attr('cy', d => d.y);
+
+    labelGroup.selectAll('text')
+      .attr('x', d => d.x)
+      .attr('y', d => d.y);
+  });
+
+  // ── 最近变更 ──
+  renderChanges(recentChanges || []);
+}
+
+// ── 最近变更面板 ──────────────────────────────────────────
+function renderChanges(changes) {
+  const list = document.getElementById('changes-list');
+  if (!changes.length) {
+    list.innerHTML = '<span style="color:#555">Waiting for changes...</span>';
+    return;
+  }
+  list.innerHTML = changes.slice().reverse().map(c => {
+    const time = new Date(c.time).toLocaleTimeString();
+    return `<div class="change-item"><span class="time">${time}</span>${c.file}</div>`;
+  }).join('');
+}
+
+// ── Tooltip ──────────────────────────────────────────────
+const tooltip = document.getElementById('tooltip');
+
+function showTooltip(event, d) {
+  document.getElementById('tip-title').textContent = d.id;
+  document.getElementById('tip-layer').textContent = `Layer: ${d.layer}`;
+  document.getElementById('tip-domain').textContent = `Domain: ${DOMAIN_LABELS[d.domain] || d.domain}`;
+  document.getElementById('tip-files').textContent = `Files: ${d.fileCount}`;
+  document.getElementById('tip-lines').textContent = `Lines: ${d.totalLines.toLocaleString()}`;
+  tooltip.classList.add('visible');
+}
+
+function moveTooltip(event) {
+  tooltip.style.left = (event.clientX + 15) + 'px';
+  tooltip.style.top = (event.clientY - 10) + 'px';
+}
+
+function hideTooltip() {
+  tooltip.classList.remove('visible');
+}
+
+// ── 点击节点 → 复制到剪贴板 ──────────────────────────────
+function clickNode(event, d) {
+  selectedNode = d.id;
+
+  const domain = d.domain;
+  const text = `arch:${domain}`;
+
+  navigator.clipboard.writeText(text).then(() => {
+    const toast = document.getElementById('copy-toast');
+    toast.textContent = `Copied "${text}" — paste to Claude`;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2000);
+  }).catch(() => {});
+
+  // 重新渲染高亮
+  if (currentData) render(currentData);
+}
+
+// ── 拖拽 ─────────────────────────────────────────────────
+function dragStart(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x;
+  d.fy = d.y;
+}
+
+function dragging(event, d) {
+  d.fx = event.x;
+  d.fy = event.y;
+}
+
+function dragEnd(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null;
+  d.fy = null;
+}
+
+// ── WebSocket 连接 ───────────────────────────────────────
+const WS_URL = 'ws://localhost:9210';
+let ws = null;
+let reconnectTimer = null;
+
+function connect() {
+  ws = new WebSocket(WS_URL);
+
+  ws.onopen = () => {
+    document.getElementById('connection-status').classList.add('connected');
+    if (reconnectTimer) {
+      clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      render(data);
+    } catch {}
+  };
+
+  ws.onclose = () => {
+    document.getElementById('connection-status').classList.remove('connected');
+    if (!reconnectTimer) {
+      reconnectTimer = setInterval(connect, 3000);
+    }
+  };
+
+  ws.onerror = () => {
+    ws.close();
+  };
+}
+
+connect();
+
+// ── 窗口 resize ──────────────────────────────────────────
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  svg.attr('viewBox', [0, 0, w, h]);
+  simulation.force('center', d3.forceCenter(w / 2, h / 2));
+  simulation.force('x', d3.forceX(w / 2).strength(0.05));
+  simulation.force('y', d3.forceY(h / 2).strength(0.05));
+  simulation.alpha(0.3).restart();
+});
+</script>
+
+</body>
+</html>
